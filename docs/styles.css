@@ -1089,3 +1089,19 @@ footer a {
     box-shadow: none;
   }
 }
+.store-badge {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+.store-badge img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.store-badge:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 4px;
+}
