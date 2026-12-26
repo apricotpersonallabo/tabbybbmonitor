@@ -8,6 +8,20 @@ namespace BatteryTray.Tests;
 public sealed class TrayPopupTests
 {
     [Fact]
+    public void TappedPopupCanOpenSettingsEvenWithoutDevices() => RunSta(() =>
+    {
+        var opened = 0;
+        using var popup = new TrayDeviceTooltip(openSettings: () => opened++, touch: true) { Opacity = 0 };
+        popup.ShowAt(new Point(40, 40), []);
+        var button = Assert.Single(popup.Controls.OfType<Button>());
+        Assert.True(button.Visible);
+        Assert.True(button.Height >= 44);
+        button.PerformClick();
+        Assert.False(popup.Visible);
+        Assert.Equal(1, opened);
+    });
+
+    [Fact]
     public void OpenMenuUpdatesInPlaceAndLateResultsDoNotReopenIt() => RunSta(() =>
     {
         var provider = new ControlledBatteryProvider();

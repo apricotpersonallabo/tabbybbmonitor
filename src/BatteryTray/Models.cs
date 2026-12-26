@@ -66,6 +66,7 @@ internal sealed class AppSettings
     // 本当の初回起動だけSettingsStoreがfalseを明示する。
     public bool OnboardingCompleted { get; set; } = true;
     public string UiLanguage { get; set; } = "system";
+    public DisplayMode DisplayMode { get; set; }
     public int PollIntervalSeconds { get; set; } = 30;
     public bool NotificationsEnabled { get; set; } = true;
     public DateTimeOffset? NotificationsPausedUntil { get; set; }

@@ -1,6 +1,6 @@
 namespace BatteryTray;
 
-internal sealed class SettingsForm : Form
+internal sealed partial class SettingsForm : Form
 {
     private readonly DeviceRefreshService _refreshService;
     private readonly bool _ownsRefreshService;
@@ -73,9 +73,10 @@ internal sealed class SettingsForm : Form
         RightToLeft = I18n.IsRightToLeft ? RightToLeft.Yes : RightToLeft.No;
         RightToLeftLayout = I18n.IsRightToLeft;
         StartPosition = FormStartPosition.CenterScreen;
-        MinimumSize = new Size(900, 560);
+        AutoScaleDimensions = new SizeF(96, 96);
+        AutoScaleMode = AutoScaleMode.Dpi;
         var workingArea = Screen.FromPoint(Cursor.Position).WorkingArea;
-        Size = new Size(Math.Min(1200, workingArea.Width), Math.Min(800, workingArea.Height));
+        Size = DisplayLayout.WindowSize(workingArea.Size, 96);
         ShowInTaskbar = true;
         Font = SystemFonts.MessageBoxFont;
         BackColor = Color.FromArgb(247, 248, 250);
@@ -87,6 +88,7 @@ internal sealed class SettingsForm : Form
         _grid.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.AllCells;
         _grid.Columns["Battery"]!.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
         BuildLayout();
+        ConfigureDisplay(settings.DisplayMode);
         _updateService.Changed += ApplyUpdateSnapshot;
         ApplyUpdateSnapshot(_updateService.Snapshot);
         // Keep the Store dialog's owner alive until the install request completes.
@@ -217,7 +219,7 @@ internal sealed class SettingsForm : Form
             Location = new Point(24, 45)
         });
 
-        var tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(16, 6) };
+        var tabs = new TabControl { Dock = DockStyle.Fill, Multiline = true };
         _tabs = tabs;
         tabs.TabPages.Add(BuildDevicesTab());
         tabs.TabPages.Add(BuildGeneralTab());
@@ -251,7 +253,13 @@ internal sealed class SettingsForm : Form
         root.Controls.Add(BuildOnboardingBanner(), 0, 1);
         root.Controls.Add(tabs, 0, 2);
         root.Controls.Add(footer, 0, 3);
+        AutoScroll = true;
+        root.Dock = DockStyle.Top;
         Controls.Add(root);
+        _root = root;
+        footer.AutoSize = true;
+        footer.Padding = new Padding(3);
+        root.RowStyles[3].SizeType = SizeType.AutoSize;
         AcceptButton = saveButton;
         CancelButton = cancelButton;
     }
@@ -308,6 +316,18 @@ internal sealed class SettingsForm : Form
         layout.SetColumnSpan(description, 2);
         layout.Controls.Add(_onboardingStatus, 0, 2);
         layout.Controls.Add(_openBluetoothSettings, 1, 2);
+        panel.AutoScroll = true;
+        layout.Dock = DockStyle.Top;
+        layout.AutoSize = true;
+        layout.RowStyles[2].SizeType = SizeType.AutoSize;
+        panel.SizeChanged += (_, _) =>
+        {
+            var available = Math.Max(1, panel.ClientSize.Width - layout.Padding.Horizontal - SystemInformation.VerticalScrollBarWidth - 12);
+            title.MaximumSize = description.MaximumSize = _onboardingStatus.MaximumSize =
+                _openBluetoothSettings.MaximumSize = new Size(available, 0);
+            layout.RowCount = 4;
+            layout.SetCellPosition(_openBluetoothSettings, new TableLayoutPanelCellPosition(0, 3));
+        };
         panel.Controls.Add(layout);
         return panel;
     }
@@ -341,8 +361,8 @@ internal sealed class SettingsForm : Form
             Dock = DockStyle.Fill,
             Size = new Size(960, 420),
             FixedPanel = FixedPanel.Panel2,
-            Panel1MinSize = 380,
-            Panel2MinSize = 300,
+            Panel1MinSize = 0,
+            Panel2MinSize = 0,
             SplitterDistance = 656,
             BackColor = Color.FromArgb(220, 223, 228)
         };
@@ -350,12 +370,7 @@ internal sealed class SettingsForm : Form
         split.Panel1.Controls.Add(_grid);
         split.Panel2.BackColor = Color.White;
         split.Panel2.Controls.Add(BuildDeviceDetails());
-        split.Layout += (_, _) =>
-        {
-            var maximum = split.ClientSize.Width - split.Panel2MinSize - split.SplitterWidth;
-            if (maximum >= split.Panel1MinSize && split.SplitterDistance > maximum)
-                split.SplitterDistance = maximum;
-        };
+        _split = split;
 
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2, ColumnCount = 1 };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -363,6 +378,10 @@ internal sealed class SettingsForm : Form
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.Controls.Add(toolbar, 0, 0);
         layout.Controls.Add(split, 0, 1);
+        _deviceLayout = layout;
+        toolbar.AutoSize = false;
+        toolbar.AutoScroll = true;
+        toolbar.Controls.Add(_back);
         page.Controls.Add(layout);
         return page;
     }
@@ -394,7 +413,7 @@ internal sealed class SettingsForm : Form
         _deleteUnavailableButton.Visible = false;
         _deleteUnavailableButton.Click += (_, _) => DeleteSelectedUnavailable();
 
-        var thresholds = new TableLayoutPanel { Size = new Size(320, 114), ColumnCount = 3, RowCount = 3 };
+        var thresholds = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 3, RowCount = 3 };
         thresholds.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 18));
         thresholds.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         thresholds.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -460,15 +479,19 @@ internal sealed class SettingsForm : Form
         panel.Controls.Add(buttons);
         panel.SizeChanged += (_, _) =>
         {
-            var width = Math.Max(180, panel.ClientSize.Width - panel.Padding.Horizontal - SystemInformation.VerticalScrollBarWidth - 6);
+            panel.Padding = panel.Width < Px(300) ? new Padding(Px(4)) : new Padding(Px(16));
+            var width = Math.Max(1, panel.ClientSize.Width - panel.Padding.Horizontal - SystemInformation.VerticalScrollBarWidth - Px(8));
             titleRow.MaximumSize = new Size(width, 0);
             titleRow.WrapContents = false;
-            titleText.MaximumSize = new Size(Math.Max(100, width - 66), 0);
+            titleText.MaximumSize = new Size(Math.Max(1, width - Px(66)), 0);
             _detailName.MaximumSize = _detailStatus.MaximumSize = titleText.MaximumSize;
             _notificationMode.Width = width;
             _pauseButtons.MaximumSize = buttons.MaximumSize = new Size(width, 0);
             _pauseStatus.MaximumSize = _monitorDevice.MaximumSize = new Size(width, 0);
-            thresholds.Width = width;
+            thresholds.MaximumSize = new Size(width, 0);
+            thresholds.MinimumSize = new Size(width, 0);
+            foreach (Control button in buttons.Controls.Cast<Control>().Concat(_pauseButtons.Controls.Cast<Control>()))
+                button.MaximumSize = new Size(Math.Max(1, width - button.Margin.Horizontal), 0);
             foreach (var label in panel.Controls.OfType<Label>())
                 label.MaximumSize = new Size(width, 0);
         };
@@ -502,6 +525,9 @@ internal sealed class SettingsForm : Form
             Margin = new Padding(0, 12, 0, 0)
         };
         form.Controls.Add(note, 1, 9);
+        form.RowCount++;
+        AddFormRow(form, 10, I18n.DisplayText.Label, _displayMode);
+        ConfigureColumns(page, form);
         page.Controls.Add(form);
         return page;
     }
@@ -535,7 +561,7 @@ internal sealed class SettingsForm : Form
         _checkUpdates.Click += async (_, _) => await _updateService.CheckAsync(Handle);
         _installUpdate.Click += async (_, _) =>
         {
-            if (MessageBox.Show(this, I18n.Get(TextId.UpdateConfirmation), I18n.Get(TextId.InstallUpdate),
+            if (ShowMessage(I18n.Get(TextId.UpdateConfirmation), I18n.Get(TextId.InstallUpdate),
                     MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) == DialogResult.OK)
                 await _updateService.InstallAsync(Handle);
         };
@@ -543,6 +569,7 @@ internal sealed class SettingsForm : Form
         updates.Controls.Add(_updateStatus);
         updates.Controls.Add(_installUpdate);
         AddFormRow(layout, 3, I18n.Get(TextId.Updates), updates);
+        ConfigureColumns(page, layout);
         page.Controls.Add(layout);
         return page;
     }
@@ -689,6 +716,8 @@ internal sealed class SettingsForm : Form
                 _detailStatus.Text += Environment.NewLine + BatteryObservationText.Previous(saved);
             else if (saved?.LastObservedAt is { } at)
                 _detailStatus.Text += Environment.NewLine + BatteryObservationText.CheckedAt(at);
+            if (BluetoothAddress.Normalize(observed?.BluetoothAddress ?? device.BluetoothAddress) is { } address)
+                _detailStatus.Text += Environment.NewLine + address;
             _critical.Value = device.CriticalThreshold;
             _low.Value = device.LowThreshold;
             _caution.Value = device.CautionThreshold;
@@ -775,7 +804,7 @@ internal sealed class SettingsForm : Form
     {
         var snapshot = await _refreshService.RefreshAsync();
         if (!IsDisposed && !Disposing && showErrors && snapshot.Error is not null)
-            MessageBox.Show(this, snapshot.Error, I18n.Get(TextId.DiscoveryFailed), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            ShowMessage(snapshot.Error, I18n.Get(TextId.DiscoveryFailed), MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
     private void DeleteSelectedUnavailable()
@@ -783,7 +812,7 @@ internal sealed class SettingsForm : Form
         if (SelectedDevice is not { } device || _observed.ContainsKey(device.DeviceId))
             return;
 
-        if (MessageBox.Show(this,
+        if (ShowMessage(
                 I18n.Format(TextId.DeleteDeviceConfirmation, device.DisplayName),
                 I18n.Get(TextId.DeleteUnavailableTitle), MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
             return;
@@ -815,7 +844,7 @@ internal sealed class SettingsForm : Form
             device.LowThreshold = (int)_low.Value;
             device.CautionThreshold = (int)_caution.Value;
         }
-        MessageBox.Show(this, I18n.Format(TextId.AppliedThresholds, _devices.Count), I18n.Get(TextId.ApplyAllTitle),
+        ShowMessage(I18n.Format(TextId.AppliedThresholds, _devices.Count), I18n.Get(TextId.ApplyAllTitle),
             MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
@@ -852,7 +881,7 @@ internal sealed class SettingsForm : Form
                     StartupRegistrationState.PolicyControlled => I18n.Get(TextId.StartupControlledByPolicy),
                     _ => startupResult.ErrorMessage ?? I18n.Get(TextId.StartupUnavailable)
                 };
-                MessageBox.Show(this, message, I18n.Get(TextId.SettingsError),
+                ShowMessage(message, I18n.Get(TextId.SettingsError),
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
@@ -893,7 +922,7 @@ internal sealed class SettingsForm : Form
         _startupNote.Visible = _startupNote.Text.Length > 0;
     }
 
-    private static void OpenExternalLink(string uri)
+    private void OpenExternalLink(string uri)
     {
         try
         {
@@ -904,7 +933,7 @@ internal sealed class SettingsForm : Form
         }
         catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
         {
-            MessageBox.Show(exception.Message, I18n.Get(TextId.SettingsError),
+            ShowMessage(exception.Message, I18n.Get(TextId.SettingsError),
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
@@ -912,6 +941,7 @@ internal sealed class SettingsForm : Form
     private AppSettings CurrentDefaults() => new()
     {
         UiLanguage = (_languageCombo.SelectedItem as LanguageChoice)?.Code ?? "system",
+        DisplayMode = (DisplayMode)Math.Max(0, _displayMode.SelectedIndex),
         DefaultCriticalThreshold = (int)_defaultCritical.Value,
         DefaultLowThreshold = (int)_defaultLow.Value,
         DefaultCautionThreshold = (int)_defaultCaution.Value
@@ -956,7 +986,7 @@ internal sealed class SettingsForm : Form
 
     private static void AddThresholdRow(TableLayoutPanel table, int row, Color color, string text, Control input)
     {
-        table.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
+        table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         table.Controls.Add(new Panel { BackColor = color, Size = new Size(10, 10), Margin = new Padding(2, 12, 4, 0) }, 0, row);
         table.Controls.Add(new Label { Text = text, AutoSize = true, Margin = new Padding(4, 9, 4, 0) }, 1, row);
         table.Controls.Add(BuildUnitInput(input, "%"), 2, row);
@@ -1000,7 +1030,7 @@ internal sealed class SettingsForm : Form
         critical < low && low < caution;
 
     private void ShowThresholdError(string? prefix = null) =>
-        MessageBox.Show(this,
+        ShowMessage(
             $"{prefix ?? I18n.Get(TextId.InvalidThresholds)}\n{I18n.Get(TextId.ThresholdOrderInstruction)}",
             I18n.Get(TextId.SettingsError), MessageBoxButtons.OK, MessageBoxIcon.Warning);
 

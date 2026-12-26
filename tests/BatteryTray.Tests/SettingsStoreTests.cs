@@ -25,6 +25,20 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.Equal(SettingsLoadStatus.Loaded, result.Status);
         Assert.True(result.Settings.OnboardingCompleted);
         Assert.Equal(45, result.Settings.PollIntervalSeconds);
+        Assert.Equal(DisplayMode.Auto, result.Settings.DisplayMode);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void DisplayPreferenceSurvivesRestart(int mode)
+    {
+        var store = CreateStore();
+        store.Save(new AppSettings { DisplayMode = (DisplayMode)mode, PollIntervalSeconds = 72 });
+        var saved = store.Load().Settings;
+        Assert.Equal((DisplayMode)mode, saved.DisplayMode);
+        Assert.Equal(72, saved.PollIntervalSeconds);
     }
 
     [Fact]

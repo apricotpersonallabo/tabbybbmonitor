@@ -9,8 +9,11 @@ internal sealed class TrayDeviceTooltip : Form
     private TooltipTheme? _theme;
     private IntPtr _themedHandle;
     private Point _anchor;
+    private readonly Button? _settings;
+    private readonly bool _touch;
+    private IReadOnlyList<TrayDeviceLine> _lines = [];
 
-    public TrayDeviceTooltip(Func<TooltipTheme>? readTheme = null)
+    public TrayDeviceTooltip(Func<TooltipTheme>? readTheme = null, Action? openSettings = null, bool touch = false)
     {
         _readTheme = readTheme ?? TooltipTheme.ReadWindowsTheme;
         ShowInTaskbar = false;
@@ -21,6 +24,17 @@ internal sealed class TrayDeviceTooltip : Form
         TopMost = true;
         Font = SystemFonts.MessageBoxFont;
         Controls.Add(_content);
+        _touch = touch;
+        if (openSettings is not null)
+        {
+            _settings = new Button { Dock = DockStyle.Bottom, Text = I18n.Get(TextId.SettingsMenu) };
+            _settings.Click += (_, _) => { Hide(); openSettings(); };
+            Controls.Add(_settings);
+            Deactivate += (_, _) => Hide();
+            KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Hide(); };
+            KeyPreview = true;
+        }
+        DpiChanged += (_, _) => BeginInvoke(() => SetLines(_lines));
         RefreshTheme();
     }
 
@@ -65,18 +79,21 @@ internal sealed class TrayDeviceTooltip : Form
         // WM_SETTINGCHANGE / WM_THEMECHANGED / WM_SYSCOLORCHANGE
         if (message.Msg is 0x001A or 0x031A or 0x0015)
             RefreshTheme();
+        if (message.Msg == 0x007E && Visible)
+            BeginInvoke(() => SetLines(_lines));
     }
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
 
-    protected override bool ShowWithoutActivation => true;
+    protected override bool ShowWithoutActivation => _settings is null;
     protected override CreateParams CreateParams
     {
         get
         {
             var parameters = base.CreateParams;
-            parameters.ExStyle |= 0x08000000 | 0x00000080; // NOACTIVATE | TOOLWINDOW
+            parameters.ExStyle |= 0x00000080; // TOOLWINDOW
+            if (_settings is null) parameters.ExStyle |= 0x08000000; // NOACTIVATE
             return parameters;
         }
     }
@@ -86,18 +103,25 @@ internal sealed class TrayDeviceTooltip : Form
         RefreshTheme();
         _anchor = anchor;
         SetLines(lines);
-        if (lines.Count > 0)
+        if (lines.Count > 0 || _settings is not null)
+        {
             Show();
+            if (_settings is not null) Activate();
+        }
     }
 
     public void SetLines(IReadOnlyList<TrayDeviceLine> lines)
     {
-        if (lines.Count == 0)
+        _lines = lines;
+        if (lines.Count == 0 && _settings is null)
             Hide();
+        int Px(int value) => DisplayLayout.Pixels(value, DeviceDpi);
+        if (_settings is not null) _settings.Height = Px(_touch ? 48 : 34);
         var workingArea = Screen.FromPoint(_anchor).WorkingArea;
-        var width = Math.Min(600, Math.Max(180, workingArea.Width - 24));
+        var width = Math.Min(Px(600), Math.Max(100, workingArea.Width - 24));
         var desired = lines.Select(line => TextRenderer.MeasureText(line.Text, Font).Width + 40).DefaultIfEmpty(240).Max();
-        width = Math.Min(width, Math.Max(240, desired));
+        width = Math.Min(width, Math.Max(Px(240), desired));
+        var textWidth = Math.Max(1, width - 24 - SystemInformation.VerticalScrollBarWidth);
         _content.SuspendLayout();
         try
         {
@@ -106,18 +130,19 @@ internal sealed class TrayDeviceTooltip : Form
             var top = 8;
             foreach (var line in lines)
             {
-                var height = TextRenderer.MeasureText(line.Text, Font, new Size(width - 40, int.MaxValue),
-                    TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + 8;
+                var height = TextRenderer.MeasureText(line.Text, Font, new Size(textWidth, int.MaxValue),
+                    TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + Px(8);
+                if (_touch) height = Math.Max(height, Px(52));
                 _content.Controls.Add(new Label
                 {
                     Text = line.Text, UseMnemonic = false, AutoSize = false,
                     BackColor = _theme!.Background, ForeColor = _theme.Foreground,
-                    Location = new Point(8, top), Size = new Size(width - 40, height),
+                    Location = new Point(8, top), Size = new Size(textWidth, height),
                     RightToLeft = I18n.IsRightToLeft ? RightToLeft.Yes : RightToLeft.No
                 });
                 top += height;
             }
-            ClientSize = new Size(width, Math.Min(top + 8, Math.Max(80, workingArea.Height - 32)));
+            ClientSize = new Size(width, Math.Min(top + 8 + (_settings?.Height ?? 0), Math.Max(80, workingArea.Height - 32)));
             _content.AutoScrollMinSize = new Size(0, top + 8);
             Location = ConstrainLocation(_anchor, Size, workingArea);
         }
@@ -174,6 +199,7 @@ internal sealed class TrayTooltipController : IDisposable
 {
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 100 };
     private readonly TrayDeviceTooltip _popup = new();
+    private TrayDeviceTooltip? _tapped;
     private readonly TrayHoverSession _session = new();
     private readonly Func<bool> _suppressed;
     private readonly Func<IReadOnlyList<TrayDeviceLine>> _lines;
@@ -189,9 +215,21 @@ internal sealed class TrayTooltipController : IDisposable
 
     public void ObserveMouse()
     {
+        if (_tapped?.Visible == true) return;
         if (!_session.IsActive)
             _session.Observe(Cursor.Position, Environment.TickCount64, TrayIconArea.Find(Cursor.Position));
         _timer.Start();
+    }
+
+    public void Tap(Action openSettings, bool touch)
+    {
+        if (_suppressed()) return;
+        Dismiss();
+        _timer.Stop();
+        _tapped?.Dispose();
+        _tapped = new TrayDeviceTooltip(openSettings: openSettings, touch: touch);
+        _tapped.ShowAt(Cursor.Position, _lines());
+        _refresh();
     }
 
     private void Tick()
@@ -215,6 +253,7 @@ internal sealed class TrayTooltipController : IDisposable
 
     public void Update()
     {
+        if (_tapped?.Visible == true) _tapped.SetLines(_lines());
         if (_popup.Visible)
             _popup.SetLines(_lines());
     }
@@ -222,12 +261,14 @@ internal sealed class TrayTooltipController : IDisposable
     public void Dismiss()
     {
         _session.Dismiss();
+        _tapped?.Hide();
         _popup.Hide();
     }
 
     public void Dispose()
     {
         _timer.Dispose();
+        _tapped?.Dispose();
         _popup.Dispose();
     }
 }

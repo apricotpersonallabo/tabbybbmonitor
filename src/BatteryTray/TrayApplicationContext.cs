@@ -46,6 +46,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
             () => _ = RefreshAsync(showErrors: false));
         _notifyIcon.MouseMove += (_, _) => _tooltip.ObserveMouse();
         _notifyIcon.MouseDown += (_, _) => _tooltip.Dismiss();
+        _notifyIcon.MouseClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left)
+                _tooltip.Tap(() => ShowSettings(), DisplayLayout.UseTouch(_settings.DisplayMode));
+        };
         _notifyIcon.DoubleClick += (_, _) => ShowSettings();
         _notifyIcon.BalloonTipClicked += (_, _) =>
         {
@@ -266,6 +271,13 @@ internal sealed class TrayApplicationContext : ApplicationContext
         BatteryNotificationMenu.Update(notifications, _settings.NotificationsPausedUntil, DateTimeOffset.Now);
         TrayDeviceList.UpdateMenu(_menu, _deviceSeparator, TrayDeviceList.Create(_refreshService.Snapshot, _monitor.State),
             id => FindSettings(id)?.IsEnabled == true);
+        var touch = DisplayLayout.UseTouch(_settings.DisplayMode);
+        foreach (var item in _menu.Items.OfType<ToolStripMenuItem>()
+                     .Concat(notifications.DropDownItems.OfType<ToolStripMenuItem>()))
+        {
+            var padding = touch ? Math.Max(0, (DisplayLayout.Pixels(44, _menu.DeviceDpi) - item.Font.Height) / 2) : 1;
+            item.Padding = new Padding(0, padding, 0, padding);
+        }
     }
 
     private void ShowSettings(bool isOnboarding = false, bool showUpdates = false)

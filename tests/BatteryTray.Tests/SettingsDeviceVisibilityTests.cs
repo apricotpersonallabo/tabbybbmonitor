@@ -8,6 +8,48 @@ namespace BatteryTray.Tests;
 public sealed class SettingsDeviceVisibilityTests
 {
     [Fact]
+    public void TabletNavigationKeepsEditsAcrossResizing() => RunSta(() =>
+    {
+        using var service = new DeviceRefreshService(new ControlledBatteryProvider());
+        using var form = new SettingsForm(new AppSettings { DisplayMode = DisplayMode.Touch },
+            [new("mouse", "Mouse", 80, true)], new UnsupportedStartup(), refreshService: service);
+        form.Opacity = 0;
+        form.ShowInTaskbar = false;
+        form.Show();
+        form.Size = new System.Drawing.Size(480, 640);
+        Application.DoEvents();
+        var grid = Field<DataGridView>(form, "_grid");
+        var back = Field<Button>(form, "_back");
+        Assert.True(grid.Visible);
+        Assert.False(back.Visible);
+        Assert.True(grid.Rows[0].Height >= 52);
+        Assert.True(grid.ClientSize.Height > grid.ColumnHeadersHeight);
+        typeof(DataGridView).GetMethod("OnCellClick", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .Invoke(grid, [new DataGridViewCellEventArgs(1, 0)]);
+        Assert.True(back.Visible);
+        Assert.False(grid.Visible);
+        var low = Field<NumericUpDown>(form, "_low");
+        low.Value = 39;
+        form.Size = new System.Drawing.Size(960, 480);
+        form.Size = new System.Drawing.Size(480, 640);
+        Assert.True(back.Visible);
+        Assert.Equal(39m, low.Value);
+        back.PerformClick();
+        Assert.True(grid.Visible);
+        Assert.False(back.Visible);
+        var tabs = Field<TabControl>(form, "_tabs");
+        tabs.SelectedIndex = 1;
+        var mode = Field<ComboBox>(form, "_displayMode");
+        Assert.True(mode.Visible);
+        Assert.Equal(2, mode.SelectedIndex);
+        mode.SelectedIndex = 1;
+        Assert.Equal(32, grid.Rows[0].MinimumHeight);
+        Assert.False(tabs.SelectedTab!.HorizontalScroll.Visible);
+        mode.SelectedIndex = 2;
+        Assert.Equal(52, grid.Rows[0].MinimumHeight);
+    });
+
+    [Fact]
     public void CheckboxControlsDisconnectedAndMissingDevicesAndCombinesWithSearch() => RunSta(() =>
     {
         var settings = new AppSettings();
