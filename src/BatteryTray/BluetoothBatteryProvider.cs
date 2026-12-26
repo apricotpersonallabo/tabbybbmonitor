@@ -26,7 +26,11 @@ internal sealed class BluetoothBatteryProvider : IBluetoothBatteryProvider
         DeviceIsPresentProperty
     ];
 
-    public async Task<IReadOnlyList<BluetoothBatteryDevice>> GetDevicesAsync(CancellationToken cancellationToken)
+    // ドライバーによっては列挙開始時の同期処理にも時間がかかる。
+    public Task<IReadOnlyList<BluetoothBatteryDevice>> GetDevicesAsync(CancellationToken cancellationToken) =>
+        Task.Run(() => DiscoverAsync(cancellationToken), cancellationToken);
+
+    private static async Task<IReadOnlyList<BluetoothBatteryDevice>> DiscoverAsync(CancellationToken cancellationToken)
     {
         // AEPだけでは、WindowsがBTHLEデバイスインターフェイスとして公開する
         // キーボードやマウスが返らない環境があるため、両方の経路を統合する。

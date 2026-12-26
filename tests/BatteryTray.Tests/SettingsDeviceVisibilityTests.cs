@@ -8,6 +8,31 @@ namespace BatteryTray.Tests;
 public sealed class SettingsDeviceVisibilityTests
 {
     [Fact]
+    public void FirstLaunchWithoutPairedDevicesCanCompleteOnTablet() => RunSta(() =>
+    {
+        var provider = new ControlledBatteryProvider();
+        using var service = new DeviceRefreshService(provider);
+        using var form = new SettingsForm(new AppSettings { OnboardingCompleted = false, DisplayMode = DisplayMode.Touch },
+            [], new UnsupportedStartup(), isOnboarding: true, refreshService: service);
+        form.Size = new System.Drawing.Size(480, 640);
+        form.ShowInTaskbar = false;
+        form.Opacity = 0;
+        form.Show();
+        PumpUntil(() => provider.Calls == 1);
+        provider.Complete([]);
+        PumpUntil(() => service.Snapshot.HasResult);
+        var button = Field<Button>(form, "_openBluetoothSettings");
+        Assert.True(button.Visible);
+        Assert.Equal(I18n.Get(TextId.OnboardingNoDevicesHelp), Field<Label>(form, "_onboardingStatus").Text);
+        var banner = Field<TableLayoutPanel>(form, "_root").GetControlFromPosition(0, 1)!;
+        Assert.True(banner.RectangleToScreen(banner.ClientRectangle).Contains(button.RectangleToScreen(button.ClientRectangle)));
+        Field<Button>(form, "_saveButton").PerformClick();
+        Assert.True(form.Result.OnboardingCompleted);
+        Assert.Empty(form.Result.Devices);
+        Assert.Equal(DialogResult.OK, form.DialogResult);
+    });
+
+    [Fact]
     public void TabletNavigationKeepsEditsAcrossResizing() => RunSta(() =>
     {
         using var service = new DeviceRefreshService(new ControlledBatteryProvider());

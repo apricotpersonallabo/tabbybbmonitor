@@ -29,7 +29,9 @@ internal sealed class StartupRegistration : IStartupRegistration
 {
     internal const string TaskId = "BatteryTrayStartup";
 
-    public async Task<StartupRegistrationResult> GetStateAsync()
+    public Task<StartupRegistrationResult> GetStateAsync() => Task.Run(ReadStateAsync);
+
+    private static async Task<StartupRegistrationResult> ReadStateAsync()
     {
         try
         {

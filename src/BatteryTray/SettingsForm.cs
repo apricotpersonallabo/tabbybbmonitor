@@ -85,7 +85,7 @@ internal sealed partial class SettingsForm : Form
         MergeObserved(settings, observedDevices);
         ConfigureGeneralSettings(settings);
         ConfigureGrid();
-        _grid.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.AllCells;
+        _grid.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.DisplayedCells;
         _grid.Columns["Battery"]!.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
         BuildLayout();
         ConfigureDisplay(settings.DisplayMode);
@@ -103,6 +103,8 @@ internal sealed partial class SettingsForm : Form
             ApplyRefreshSnapshot(_refreshService.Snapshot);
         Shown += async (_, _) =>
         {
+            // 初回のデバイス検索に先立って、表示済みの子コントロールまで描画する。
+            Refresh();
             var refresh = RefreshDevicesAsync();
             await LoadStartupStateAsync();
             await refresh;
@@ -246,7 +248,7 @@ internal sealed partial class SettingsForm : Form
 
         var root = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 4, ColumnCount = 1, Margin = Padding.Empty };
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 76));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, _isOnboarding ? 138 : 0));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
         root.Controls.Add(header, 0, 0);
@@ -266,12 +268,6 @@ internal sealed partial class SettingsForm : Form
 
     private Control BuildOnboardingBanner()
     {
-        var panel = new Panel
-        {
-            Dock = DockStyle.Fill,
-            BackColor = Color.FromArgb(232, 243, 255),
-            Visible = _isOnboarding
-        };
         var title = new Label
         {
             Text = I18n.Get(TextId.OnboardingTitle),
@@ -300,36 +296,29 @@ internal sealed partial class SettingsForm : Form
 
         var layout = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill,
-            Padding = new Padding(24, 12, 24, 10),
-            ColumnCount = 2,
-            RowCount = 3
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            BackColor = Color.FromArgb(232, 243, 255),
+            Visible = _isOnboarding,
+            Padding = new Padding(12, 8, 12, 8),
+            ColumnCount = 1,
+            RowCount = 4
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        for (var row = 0; row < layout.RowCount; row++)
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.Controls.Add(title, 0, 0);
-        layout.SetColumnSpan(title, 2);
         layout.Controls.Add(description, 0, 1);
-        layout.SetColumnSpan(description, 2);
         layout.Controls.Add(_onboardingStatus, 0, 2);
-        layout.Controls.Add(_openBluetoothSettings, 1, 2);
-        panel.AutoScroll = true;
-        layout.Dock = DockStyle.Top;
-        layout.AutoSize = true;
-        layout.RowStyles[2].SizeType = SizeType.AutoSize;
-        panel.SizeChanged += (_, _) =>
+        layout.Controls.Add(_openBluetoothSettings, 0, 3);
+        layout.SizeChanged += (_, _) =>
         {
-            var available = Math.Max(1, panel.ClientSize.Width - layout.Padding.Horizontal - SystemInformation.VerticalScrollBarWidth - 12);
-            title.MaximumSize = description.MaximumSize = _onboardingStatus.MaximumSize =
-                _openBluetoothSettings.MaximumSize = new Size(available, 0);
-            layout.RowCount = 4;
-            layout.SetCellPosition(_openBluetoothSettings, new TableLayoutPanelCellPosition(0, 3));
+            var available = Math.Max(1, layout.ClientSize.Width - layout.Padding.Horizontal);
+            foreach (Control item in layout.Controls)
+                item.MaximumSize = new Size(Math.Max(1, available - item.Margin.Horizontal), 0);
         };
-        panel.Controls.Add(layout);
-        return panel;
+        return layout;
     }
 
     private TabPage BuildDevicesTab()

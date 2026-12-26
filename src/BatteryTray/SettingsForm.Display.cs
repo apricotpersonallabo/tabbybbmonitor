@@ -48,13 +48,15 @@ internal sealed partial class SettingsForm
         _split.SizeChanged += (_, _) => ArrangeDevices();
         _split.Panel1.SizeChanged += (_, _) => FitColumns();
         ClientSizeChanged += (_, _) => ArrangeWindow();
+        var initialDpi = DeviceDpi;
+        ApplyDensity();
         Load += (_, _) =>
         {
             FitScreen();
-            ApplyDensity();
+            if (DeviceDpi != initialDpi) ApplyDensity();
+            else ArrangeWindow();
         };
         DpiChanged += (_, _) => BeginInvoke(() => { FitScreen(); ApplyDensity(); });
-        ApplyDensity();
     }
 
     private void FitScreen()
@@ -80,6 +82,18 @@ internal sealed partial class SettingsForm
         var target = touch ? Px(44) : 0;
         void ResizeTargets(Control parent)
         {
+            parent.SuspendLayout();
+            try
+            {
+                ResizeChildren(parent);
+            }
+            finally
+            {
+                parent.ResumeLayout();
+            }
+        }
+        void ResizeChildren(Control parent)
+        {
             foreach (Control child in parent.Controls)
             {
                 if (child is Button or CheckBox or LinkLabel or ComboBox or NumericUpDown or TextBox)
@@ -96,7 +110,7 @@ internal sealed partial class SettingsForm
                         }
                     }
                 }
-                else if (child is not DataGridView) ResizeTargets(child);
+                else if (child is not DataGridView && child.HasChildren) ResizeTargets(child);
             }
         }
         ResizeTargets(this);
@@ -125,7 +139,6 @@ internal sealed partial class SettingsForm
     {
         var small = ClientSize.Height < Px(580) || ClientSize.Width < Px(780);
         _root.RowStyles[0].Height = small ? 0 : Px(76);
-        _root.RowStyles[1].Height = !_isOnboarding ? 0 : Px(small ? 76 : 148);
         _tabs!.TabPages[0].Padding = new Padding(Px(small ? 2 : 12));
         ArrangeDevices();
     }
@@ -183,7 +196,8 @@ internal sealed partial class SettingsForm
             var line = Px(Touch ? 56 : 42);
             var rows = narrow && !detail && ClientSize.Height >= Px(460) ? 2 : 1;
             if (!detail && width < Px(360)) rows = 3;
-            _root.Height = Math.Max(ClientSize.Height, Px((_isOnboarding ? 76 : 0) + 330) + rows * line);
+            var bannerHeight = _isOnboarding ? _root.GetRowHeights()[1] : 0;
+            _root.Height = Math.Max(ClientSize.Height, bannerHeight + Px(330) + rows * line);
             _deviceLayout.RowStyles[0].Height = line * rows;
             FitColumns();
         }
